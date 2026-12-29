@@ -3,11 +3,29 @@
 startCommand:
   type: stdio
   configSchema:
-    # JSON Schema defining the configuration options for the MCP.
     type: object
     required: []
-    properties: {}
-  commandFunction:
-    # A function that produces the CLI command to start the MCP on stdio.
-    |-
-    (config) => ({ command: 'node', args: ['dist/server.js'] })
+    properties:
+      zonosApiUrl:
+        type: string
+        description: Base URL of the running Zonos API server (http:// or https://).
+        default: http://localhost:8000
+      model:
+        type: string
+        description: Zonos model identifier to pass to /v1/audio/speech.
+        default: Zyphra/Zonos-v0.1-transformer
+      logLevel:
+        type: string
+        enum: [debug, info, warn, error, silent]
+        description: Log verbosity written to stderr.
+        default: info
+  commandFunction: |-
+    (config) => ({
+      command: 'node',
+      args: ['dist/server.js'],
+      env: {
+        ...(config.zonosApiUrl ? { ZONOS_API_URL: config.zonosApiUrl } : {}),
+        ...(config.model ? { ZONOS_MODEL: config.model } : {}),
+        ...(config.logLevel ? { LOG_LEVEL: config.logLevel } : {}),
+      },
+    })

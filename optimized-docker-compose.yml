@@ -1,5 +1,4 @@
 # Optimized Docker Compose for Zonos API and TTS MCP
-version: '3.8'
 
 services:
   zonos-api:
@@ -7,13 +6,11 @@ services:
       context: ../Zonos-API
       dockerfile: Dockerfile
     container_name: zonos_api
-    runtime: nvidia
     ports:
       - "8000:8000"
     environment:
       - NVIDIA_VISIBLE_DEVICES=0
       - MODEL_CACHE_DIR=/app/models
-      # Memory optimization options
       - PYTORCH_CUDA_ALLOC_CONF=max_split_size_mb:128
     volumes:
       - ../Zonos-API/models:/app/models
@@ -24,27 +21,26 @@ services:
           devices:
             - driver: nvidia
               capabilities: [gpu]
-              # Limit GPU memory usage to 75% of available memory
-              # This leaves room for other processes
-              device_ids: ['0']
-              options:
-                memory: 9000MiB
+              device_ids: ["0"]
 
   tts-mcp:
     build:
       context: .
       dockerfile: Dockerfile
     container_name: zonos_tts_mcp
+    stdin_open: true
     depends_on:
       - zonos-api
     environment:
-      - API_BASE_URL=http://zonos-api:8000
-      - LOG_TO_FILE=true
-      - LOG_LEVEL=error
-    volumes:
-      - ./logs:/app/logs
+      - ZONOS_API_URL=http://zonos-api:8000
+      - LOG_LEVEL=info
+      - LOG_TO_FILE=false
+      # Uncomment for PulseAudio / PipeWire-Pulse socket forwarding on Linux:
+      # - PULSE_SERVER=unix:/run/user/1000/pulse/native
+    # volumes:
+    #   - /run/user/1000/pulse:/run/user/1000/pulse:ro
+    #   - ${HOME}/.config/pulse/cookie:/home/node/.config/pulse/cookie:ro
 
-# Create a separate network for these services
 networks:
   default:
     name: zonos-network

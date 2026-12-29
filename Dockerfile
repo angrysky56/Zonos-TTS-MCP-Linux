@@ -1,24 +1,29 @@
-FROM node:20-slim
+FROM node:24-slim AS builder
 
 WORKDIR /app
 
-# Copy package.json and package-lock.json
 COPY package*.json ./
+RUN npm ci
 
-# Install dependencies
-RUN npm install
-
-# Copy source code
-COPY . .
-
-# Build TypeScript
+COPY tsconfig.json ./
+COPY src ./src
 RUN npm run build
 
-# Create log directory
-RUN mkdir -p /app/logs
+FROM node:24-slim AS runtime
 
-# Expose any necessary ports (not needed for MCP, but good practice)
-EXPOSE 8080
+WORKDIR /app
 
-# Command to run the compiled server
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends pulseaudio-utils \
+  && rm -rf /var/lib/apt/lists/*
+
+ENV NODE_ENV=production
+
+COPY package*.json ./
+RUN npm ci --omit=dev && npm cache clean --force
+
+COPY --from=builder /app/dist ./dist
+
+USER node
+
 CMD ["node", "dist/server.js"]

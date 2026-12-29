@@ -1,120 +1,92 @@
 # Zonos TTS MCP for Linux
 
-[![smithery badge](https://smithery.ai/badge/@PhialsBasement/zonos-tts-mcp)](https://smithery.ai/server/@PhialsBasement/zonos-tts-mcp)
+A hardened Model Context Protocol (MCP) server for [Zonos TTS](https://www.zyphra.com/), allowing MCP clients such as Claude Desktop to generate and play speech locally on Linux.
 
-A Model Context Protocol integration for Zonos TTS, allowing Claude to generate speech directly on Linux systems.
+## Features
 
-## Overview
-
-This project enables text-to-speech capabilities for Claude AI using the Zonos TTS system. The integration uses the Model Context Protocol (MCP) to allow Claude to generate natural-sounding speech in multiple languages and emotions.
-
-### Key Features
-
-- Text-to-speech through Claude
-- Multiple emotions support (neutral, happy, sad, angry)
-- Multi-language support
-- Proper audio playback through PulseAudio/PipeWire
-- Compatible with Linux environments
+- **`speak_response` MCP tool** with validated text, BCP-47 language tag, emotion preset (`neutral`, `happy`, `sad`, `angry`), and optional playback speed (`0.5`–`2.0`).
+- **Zero-temp-file Linux audio playback** via `stdin` streaming (`pw-play` -> `paplay` -> `aplay` fallback) using `child_process.spawn` with `shell: false`.
+- **Hardened fallback temp files** on macOS/Windows inside a private `0o700` directory with `O_CREAT | O_EXCL | O_NOFOLLOW` (`0o600`), canonical `realpath` containment, `execFile`, and guaranteed `finally` cleanup.
+- **Native `fetch` API client** with timeouts (`AbortSignal.timeout`), `Content-Type` validation, bounded streaming reads, and RIFF/WAVE header verification.
+- **Safe logging** to `stderr` by default (never polluting MCP `stdout` JSON-RPC), with optional symlink-safe file logging under `$XDG_STATE_HOME/zonos-tts-mcp`.
 
 ## Requirements
 
-- Node.js
-- PulseAudio or PipeWire with PulseAudio compatibility layer
-- Running instance of Zonos API ([PhialsBasement/zonos-api](https://github.com/PhialsBasement/Zonos-API))
-- Working audio output device
-- Claude Desktop app
+- Node.js `>=22.12.0`
+- PipeWire (`pw-play`), PulseAudio (`paplay`), or ALSA (`aplay`) on Linux
+- A running Zonos API instance ([PhialsBasement/Zonos-API](https://github.com/PhialsBasement/Zonos-API))
+- A working audio output device
 
-## Setup
-
-### Installing via Smithery
-
-To install the **original UNMODIFIED version** of Zonos TTS Integration for Claude Desktop automatically via [Smithery](https://smithery.ai/server/@PhialsBasement/zonos-tts-mcp):
-
-```bash
-npx -y @smithery/cli install @PhialsBasement/zonos-tts-mcp --client claude
-```
-
-### Manual installation for **Linux with GPU optimizations**
-
-1. Make sure you have Zonos API running with the API implementation ([PhialsBasement/zonos-api](https://github.com/PhialsBasement/Zonos-API))
-
-2. Clone this repository:
+## Installation
 
 ```bash
 git clone https://github.com/angrysky56/Zonos-TTS-MCP-Linux.git
 cd Zonos-TTS-MCP-Linux
-```
-
-3. Install dependencies:
-
-```bash
-npm install @modelcontextprotocol/sdk axios zod
-```
-
-4. Build the MCP server:
-
-```bash
+npm ci
 npm run build
 ```
 
-5. Add to Claude's config file:
-Edit your Claude config file (search for files containing "mcpServers" in your home directory) and add this to the `mcpServers` section:
+## MCP Client Configuration
+
+Add the server to your MCP client configuration (for example Claude Desktop):
 
 ```json
-"zonos-tts-mcp": {
-  "command": "node",
-  "args": [
-    "/path/to/your/Zonos-TTS-MCP-Linux/dist/server.js"
-  ]
+{
+  "mcpServers": {
+    "zonos-tts-mcp": {
+      "command": "node",
+      "args": ["/path/to/Zonos-TTS-MCP-Linux/dist/server.js"],
+      "env": {
+        "ZONOS_API_URL": "http://localhost:8000",
+        "LOG_LEVEL": "info"
+      }
+    }
+  }
 }
 ```
 
-Replace `/path/to/your/Zonos-TTS-MCP-Linux` with the actual path where you installed this project.
+## Environment Variables
 
-## Troubleshooting
+| Variable                | Default                          | Description                                                                  |
+| ----------------------- | -------------------------------- | ---------------------------------------------------------------------------- |
+| `ZONOS_API_URL`         | `http://localhost:8000`          | Base URL of the Zonos API (`http:`/`https:` only, no credentials).           |
+| `API_BASE_URL`          | _(fallback for `ZONOS_API_URL`)_ | Legacy alias kept for backward compatibility.                                |
+| `ZONOS_MODEL`           | `Zyphra/Zonos-v0.1-transformer`  | Model identifier sent to `/v1/audio/speech`.                                 |
+| `ZONOS_TIMEOUT_MS`      | `30000`                          | Request timeout in milliseconds (`1000`–`300000`).                           |
+| `ZONOS_MAX_AUDIO_BYTES` | `52428800`                       | Maximum accepted WAV response size in bytes (`1024`–`209715200`).            |
+| `ZONOS_TOP_P`           | `0.85`                           | Sampling `top_p` value (`>0` and `<=1`).                                     |
+| `ZONOS_MIN_P`           | `0.25`                           | Sampling `min_p` value (`0`–`1`).                                            |
+| `ZONOS_AUDIO_PLAYER`    | `auto`                           | Linux player preference: `auto`, `pw-play`, `paplay`, or `aplay`.            |
+| `LOG_LEVEL`             | `info`                           | Log threshold: `debug`, `info`, `warn`, `error`, or `silent`.                |
+| `LOG_TO_FILE`           | `false`                          | Set to `true` or `1` to append logs to a `0o600` file instead of `stderr`.   |
+| `LOG_DIR`               | `$XDG_STATE_HOME/zonos-tts-mcp`  | Override directory when `LOG_TO_FILE` is enabled (shared temp dir rejected). |
 
-### Error Messages in Console
+## Tool Reference: `speak_response`
 
-If you encounter error messages like:
+| Parameter  | Type                                       | Default     | Constraints                                   |
+| ---------- | ------------------------------------------ | ----------- | --------------------------------------------- |
+| `text`     | `string`                                   | required    | Trimmed, 1–5000 characters                    |
+| `language` | `string`                                   | `"en-us"`   | Valid BCP-47 tag (e.g. `en-us`, `ja`, `fr`)   |
+| `emotion`  | `"neutral" \| "happy" \| "sad" \| "angry"` | `"neutral"` | Emotion preset mapped to Zonos emotion vector |
+| `speed`    | `number`                                   | `1.0`       | `0.5`–`2.0`                                   |
+
+## Security Hardening
+
+This v2 overhaul addresses the CWE-73/CWE-377 static analysis report and hardens the full audio pipeline:
+
+- **Eliminated predictable `/tmp` writes:** Linux streams audio over `stdin` with zero temp files; macOS/Windows use `fs.mkdtemp` (`0o700`), `O_CREAT | O_EXCL | O_NOFOLLOW` (`0o600`), `realpath` containment verification, and `finally` cleanup.
+- **No shell execution:** Audio players are launched with `spawn`/`execFile` and `shell: false`; Windows passes the file path through an environment variable instead of string interpolation.
+- **Validated audio responses:** Enforces `Content-Type`, bounded streaming size, and RIFF/WAVE header magic bytes before audio leaves memory.
+- **Symlink-safe logging:** Writes to `stderr` by default and refuses `/tmp` or symlinked targets when file logging is enabled.
+
+## Development
+
+```bash
+npm run check         # typecheck + lint + format:check + test + build
+npm run test:watch    # run Vitest in watch mode
+npm run format        # format files with Prettier
 ```
-Unexpected token 'P', 'Playing au'... is not valid JSON
-```
-
-This project includes fixes for these common issues:
-
-1. Console output has been redirected to a log file (`/tmp/zonos-tts-mcp.log`) instead of standard output to prevent JSON parsing errors.
-2. The TTS parameters have been optimized for better performance.
-
-### Performance Optimization
-
-This fork includes performance optimizations to reduce GPU load:
-- Using more efficient sampling parameters (`top_p` and `min_p`)
-- Improved log handling to prevent interference with MCP communication
-
-## Using with Claude
-
-Once configured, Claude can use the `speak_response` tool:
-
-```python
-speak_response(
-    text="Your text here",
-    language="en-us",  # optional, defaults to en-us
-    emotion="happy"    # optional: "neutral", "happy", "sad", "angry"
-)
-```
-
-## Credit
-
-This project is a modified version of [PhialsBasement/zonos-tts-mcp](https://github.com/PhialsBasement/Zonos-TTS-MCP), adapted for improved Linux compatibility and performance.
-
-The Zonos TTS system is developed by [Zyphra](https://www.zyphra.com/) and is available through their [Zonos API](https://github.com/PhialsBasement/Zonos-API).
 
 ## License
 
-See the original project for license information.
-
-## Notes
-
-- Make sure both the Zonos API server and this MCP server are running
-- Audio playback requires proper PulseAudio/PipeWire configuration
-- If you experience high GPU usage, you may want to adjust the TTS parameters in the server code
+See [LICENSE](LICENSE). Originally forked from [PhialsBasement/zonos-tts-mcp](https://github.com/PhialsBasement/Zonos-TTS-MCP).
